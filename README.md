@@ -1,32 +1,28 @@
-# WiFi Booster Pro — Tahap 1–3 (v0.1.0)
+# WiFi Booster Pro 2.0 — Ultimate AI Edition
 
-Aplikasi Android hybrid: UI WebView (HTML/CSS/JS) + jembatan Kotlin ke API Android asli.
-Tanpa dependensi AndroidX. minSdk 29 (Android 10), targetSdk 34.
+Upgrade dari proyek Tahap 1. UI WebView neon biru + Kotlin API Android, tanpa dependensi eksternal.
 
-## Isi tahap ini
-- Dashboard dark/neon glassmorphism
-- Info WiFi nyata: SSID, BSSID, RSSI (dBm), frekuensi, band, channel, link speed, IP, gateway, DNS, status internet
-- Grafik RSSI real-time
-- Quick Optimize: ping, jitter, packet loss (TCP connect ke 1.1.1.1:443) + diagnosis berbasis pengukuran
-- Nilai yang tidak bisa dibaca ditampilkan "Tidak tersedia" (tidak ada data palsu)
+## Fitur versi 2.0
+- Dashboard WiFi: SSID, RSSI, band, channel, link speed, IP, gateway, DNS, status internet.
+- Grafik historis RSSI di sesi aplikasi.
+- WiFi scanner: SSID, BSSID, RSSI, frekuensi, band, channel, kemampuan keamanan.
+- Urutan jaringan berdasarkan sinyal terkuat.
+- Channel advisor sederhana berdasarkan jaringan 2.4 GHz yang terdeteksi.
+- Quick Connect menggunakan Android WifiNetworkSpecifier; Android tetap menampilkan dialog/otorisasi sistem. Tidak mem-bypass password atau keamanan.
+- Tes stabilitas TCP connect ke 1.1.1.1:443: rata-rata, min/max, jitter estimasi, dan kegagalan koneksi.
+- AI Network Coach lokal berbasis aturan: diagnosis dan rekomendasi dari metrik aktual; bukan LLM generatif dan tidak mengirim data ke server.
+- Network tools: refresh, tes 20 sampel, salin ringkasan.
 
-## Build APK dari HP (tanpa PC) — GitHub Actions
-1. Buat akun GitHub, buat repo baru (misal `WifiBoosterPro`).
-2. Di Termux:
-   ```
-   pkg install git unzip
-   termux-setup-storage
-   cd ~/storage/downloads
-   unzip WifiBoosterPro-tahap1.zip && cd WifiBoosterPro
-   git init && git add . && git commit -m "tahap 1"
-   git branch -M main
-   git remote add origin https://github.com/USERNAME/WifiBoosterPro.git
-   git push -u origin main
-   ```
-   (password = Personal Access Token GitHub, buat di Settings → Developer settings)
-3. Buka repo → tab **Actions** → workflow **Build APK** akan jalan otomatis (±3–6 menit).
-4. Setelah hijau, buka run tersebut → bagian **Artifacts** → unduh `WifiBoosterPro-debug-apk` (zip berisi `app-debug.apk`).
-5. Ekstrak, buka APK di HP, izinkan "Instal dari sumber ini", lalu instal.
-6. Saat pertama dibuka, tekan **Izinkan** untuk izin lokasi (diperlukan Android untuk membaca nama WiFi).
+## Batasan Android penting
+- Pemindaian WiFi tunduk pada izin lokasi, Location Services, kebijakan throttling, dan versi Android/vendor. Hasil bisa berasal dari cache dan bukan semua SSID selalu muncul.
+- Quick Connect meminta persetujuan Android dan tidak menjamin koneksi berhasil. API aplikasi biasa tidak bisa memaksa koneksi diam-diam.
+- Aplikasi tidak bisa memperbesar bandwidth ISP atau memperkuat radio WiFi secara software. Optimasi berupa pengukuran dan saran.
+- AI Coach adalah sistem diagnosis lokal berbasis aturan, bukan chatbot AI online.
 
-Jika build merah, buka log langkah "Build debug APK" dan kirim pesan error-nya; itu bahan perbaikan.
+## Build via GitHub Actions
+Push branch `main`; workflow `.github/workflows/build-apk.yml` membangun `app-debug.apk` dan mengunggah artifact `WifiBoosterPro-debug-apk`.
+
+## Build lokal
+Dengan JDK 17 dan Android SDK/Gradle yang sesuai: `gradle assembleDebug --no-daemon`.
+
+**Status:** source upgrade disiapkan, belum dikompilasi atau diuji di perangkat fisik. Jalankan GitHub Actions untuk validasi build sebelum instalasi.

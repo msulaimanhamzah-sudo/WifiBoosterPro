@@ -1,112 +1,21 @@
-'use strict';
-const NA = 'Tidak tersedia';
-const $ = (id) => document.getElementById(id);
-const hasBridge = typeof window.Android !== 'undefined';
-const history = [];
-let lastInfo = null;
-
-function readWifi() {
-  if (!hasBridge) return { connected: false, bridgeMissing: true };
-  try { return JSON.parse(window.Android.getWifiInfo()); }
-  catch (e) { return { connected: false, error: String(e) }; }
-}
-
-function qualityOf(rssi) {
-  if (rssi == null) return { t: NA, c: '#7d8fa8' };
-  if (rssi >= -50) return { t: 'Sangat baik', c: '#00e676' };
-  if (rssi >= -60) return { t: 'Baik', c: '#69f0ae' };
-  if (rssi >= -70) return { t: 'Cukup', c: '#ffb300' };
-  return { t: 'Lemah', c: '#ff5252' };
-}
-
-function setText(id, v, suffix) { $(id).textContent = (v == null || v === '') ? NA : v + (suffix || ''); }
-
-function render(info) {
-  lastInfo = info;
-  const chip = $('chip');
-  if (info.bridgeMissing) { chip.textContent = 'Bukan di aplikasi Android'; chip.className = 'chip off'; }
-  else if (!info.connected) { chip.textContent = 'WiFi tidak terhubung'; chip.className = 'chip off'; }
-  else if (info.internetValidated) { chip.textContent = 'Terhubung · Internet OK'; chip.className = 'chip on'; }
-  else { chip.textContent = 'Terhubung · Tanpa internet'; chip.className = 'chip mid'; }
-
-  $('permBanner').hidden = !(hasBridge && info.connected && info.locationPermission === false);
-
-  setText('ssid', info.connected ? info.ssid : null);
-  $('rssi').textContent = info.rssi == null ? '--' : info.rssi;
-  const q = qualityOf(info.connected ? info.rssi : null);
-  $('quality').textContent = q.t; $('quality').style.color = q.c;
-
-  setText('freq', info.frequencyMhz, ' MHz');
-  $('band').textContent = info.band ? info.band + (info.channel > 0 ? ' · CH ' + info.channel : '') : NA;
-  setText('link', info.linkSpeedMbps, ' Mbps');
-  $('inet').textContent = !info.connected ? NA : (info.internetValidated ? 'Tervalidasi' : 'Tidak ada');
-  setText('ip', info.ip); setText('gw', info.gateway);
-  $('dns').textContent = info.dns && info.dns.length ? info.dns.join(', ') : NA;
-  setText('bssid', info.bssid); setText('sec', info.security);
-
-  if (info.connected && info.rssi != null) { history.push(info.rssi); if (history.length > 60) history.shift(); }
-  drawGraph();
-}
-
-function drawGraph() {
-  const c = $('graph'), g = c.getContext('2d'), W = c.width, H = c.height;
-  g.clearRect(0, 0, W, H);
-  g.strokeStyle = '#ffffff12'; g.lineWidth = 1;
-  for (let i = 1; i < 4; i++) { g.beginPath(); g.moveTo(0, H * i / 4); g.lineTo(W, H * i / 4); g.stroke(); }
-  if (history.length < 2) return;
-  const lo = -100, hi = -30, pts = history.map((v, i) => [i / 59 * W, H - (Math.min(hi, Math.max(lo, v)) - lo) / (hi - lo) * H]);
-  const grad = g.createLinearGradient(0, 0, W, 0); grad.addColorStop(0, '#2979ff'); grad.addColorStop(1, '#00e5ff');
-  g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]));
-  g.strokeStyle = grad; g.lineWidth = 3; g.shadowColor = '#00e5ff'; g.shadowBlur = 10; g.stroke(); g.shadowBlur = 0;
-}
-
-// ---------- Quick Optimize: tes latensi nyata + diagnosis ----------
-const fmt = (v, u) => v == null ? NA : v.toFixed(1) + u;
-
-function diagnose(r, info) {
-  const out = [];
-  const add = (lvl, title, text) => out.push({ lvl, title, text });
-  if (!info.connected) { add('bad', 'WiFi tidak terhubung', 'Sambungkan ke jaringan WiFi lalu ulangi tes.'); return out; }
-  if (!info.internetValidated) add('bad', 'WiFi tersambung tetapi internet tidak tervalidasi', 'Router mungkin kehilangan koneksi ISP atau ada captive portal. Restart router, atau buka browser untuk login jika ini WiFi publik.');
-  if (r.error) { add('bad', 'Tes gagal', r.error); return out; }
-  if (r.lossPercent >= 20) add('bad', 'Packet loss tinggi (' + r.lossPercent.toFixed(0) + '%)', 'Koneksi sering putus-sambung. Dekatkan HP ke router, kurangi gangguan, dan restart router. Jika tetap tinggi, hubungi ISP.');
-  else if (r.lossPercent > 0) add('warn', 'Ada packet loss (' + r.lossPercent.toFixed(0) + '%)', 'Sedikit paket gagal. Ulangi tes beberapa kali untuk memastikan polanya.');
-  if (r.avgMs != null) {
-    if (r.avgMs > 150) add('bad', 'Ping tinggi (' + r.avgMs.toFixed(0) + ' ms)', 'Latensi besar terasa pada game dan panggilan video. Cek perangkat lain yang sedang mengunduh dan posisi router.');
-    else if (r.avgMs > 80) add('warn', 'Ping cukup tinggi (' + r.avgMs.toFixed(0) + ' ms)', 'Masih bisa dipakai, tetapi bisa lebih baik jika sinyal diperkuat atau jaringan tidak padat.');
-    else add('ok', 'Ping bagus (' + r.avgMs.toFixed(0) + ' ms)', 'Latensi ke server uji rendah.');
-  }
-  if (r.jitterMs != null && r.jitterMs > 30) add('warn', 'Jitter tinggi (' + r.jitterMs.toFixed(0) + ' ms)', 'Waktu respons tidak stabil; dapat membuat suara/video panggilan patah-patah.');
-  if (info.rssi != null && info.rssi < -70) add('warn', 'Sinyal WiFi lemah (' + info.rssi + ' dBm)', 'Dekatkan HP ke router atau pindahkan router ke posisi lebih terbuka dan tinggi, jauh dari dinding tebal dan benda logam.');
-  if (info.band === '2.4 GHz') add('ok', 'Tips band', 'Kamu di 2.4 GHz: jangkauan jauh tetapi lebih padat. Jika router mendukung 5 GHz dan dekat, 5 GHz biasanya lebih cepat.');
-  if (!out.some(x => x.lvl !== 'ok')) add('ok', 'Koneksi terlihat sehat', 'Tidak ditemukan masalah dari pengukuran ini.');
-  return out;
-}
-
-function showDiag(list) {
-  const ul = $('diagList'); ul.innerHTML = '';
-  list.forEach(d => {
-    const li = document.createElement('li'); li.className = d.lvl;
-    const b = document.createElement('b'); b.textContent = d.title;
-    li.appendChild(b); li.appendChild(document.createTextNode(d.text)); ul.appendChild(li);
-  });
-  $('diag').hidden = false;
-}
-
-window.onLatencyProgress = (p) => { $('prog').style.width = (p.done / p.total * 100) + '%'; };
-window.onLatency = (r) => {
-  $('btnOpt').disabled = false; $('btnOpt').textContent = '⚡ Quick Optimize'; $('prog').style.width = '0';
-  if (!r.error) { $('mPing').textContent = fmt(r.avgMs, ' ms'); $('mJit').textContent = fmt(r.jitterMs, ' ms'); $('mLoss').textContent = r.lossPercent.toFixed(0) + '%'; }
-  showDiag(diagnose(r, readWifi()));
-};
-
-$('btnOpt').addEventListener('click', () => {
-  if (!hasBridge) { showDiag([{ lvl: 'bad', title: 'Fitur butuh aplikasi Android', text: 'Pengukuran jaringan hanya tersedia di dalam aplikasi, tidak di browser biasa.' }]); return; }
-  $('btnOpt').disabled = true; $('btnOpt').textContent = 'Mengukur…';
-  window.Android.startLatencyTest('1.1.1.1', 443, 12);
-});
-$('btnPerm').addEventListener('click', () => window.Android.requestLocationPermission());
-window.onPermissionResult = () => render(readWifi());
-
-render(readWifi());
-setInterval(() => render(readWifi()), 2000);
+'use strict';const $=id=>document.getElementById(id),NA='Tidak tersedia',bridge=!!window.Android;let info={},samples=[],networks=[],lastLatency=null;
+function read(){try{return bridge?JSON.parse(Android.getWifiInfo()):{connected:false}}catch(e){return{connected:false,error:String(e)}}}
+function txt(id,v,s=''){ $(id).textContent=v==null||v===''?NA:String(v)+s }
+function quality(r){return r==null?['--','#91a7c0']:r>=-50?['Sangat kuat','#00e676']:r>=-60?['Baik','#69f0ae']:r>=-70?['Cukup','#ffca55']:['Lemah','#ff626f']}
+function render(x){info=x;$('chip').textContent=x.connected?(x.internetValidated?'WiFi · Internet OK':'WiFi · cek internet'):'Tidak terhubung';$('chip').className='chip '+(x.connected?(x.internetValidated?'on':'mid'):'off');$('permBanner').hidden=!(bridge&&x.locationPermission===false);txt('ssid',x.connected?x.ssid:'Belum terhubung');txt('rssi',x.rssi);let q=quality(x.rssi);$('quality').textContent=q[0];$('quality').style.color=q[1];txt('band',x.band?(x.band+' · CH '+x.channel):null);txt('link',x.linkSpeedMbps,' Mbps');txt('inet',x.connected?(x.internetValidated?'Tervalidasi':'Belum tervalidasi'):null);txt('ip',x.ip);txt('gw',x.gateway);txt('dns',x.dns?.join(', '));txt('bssid',x.bssid);txt('freq',x.frequencyMhz,' MHz');if(x.rssi!=null){samples.push(x.rssi);if(samples.length>50)samples.shift()}draw()}
+function draw(){let c=$('graph'),g=c.getContext('2d'),w=c.width,h=c.height;g.clearRect(0,0,w,h);g.strokeStyle='#ffffff20';for(let i=1;i<4;i++){g.beginPath();g.moveTo(0,h*i/4);g.lineTo(w,h*i/4);g.stroke()}if(samples.length<2)return;g.beginPath();samples.forEach((v,i)=>{let x=i/(Math.max(49,samples.length-1))*w,y=h-(Math.max(-100,Math.min(-30,v))+100)/70*h;i?g.lineTo(x,y):g.moveTo(x,y)});g.strokeStyle='#00e5ff';g.lineWidth=4;g.shadowColor='#00e5ff';g.shadowBlur=12;g.stroke();g.shadowBlur=0}
+function latency(count=12){if(!bridge)return;$('btnOpt').disabled=true;Android.startLatencyTest('1.1.1.1',443,count)}
+window.onLatencyProgress=p=>$('prog').style.width=(p.done/p.total*100)+'%';window.onLatency=r=>{$('btnOpt').disabled=false;$('prog').style.width='0';lastLatency=r;if(r.error){$('toolResult').textContent=r.error;return}txt('mPing',r.avgMs?.toFixed(1),' ms');txt('mJit',r.jitterMs?.toFixed(1),' ms');txt('mLoss',r.lossPercent?.toFixed(0),'%');$('toolResult').textContent=`Rata-rata ${r.avgMs?.toFixed(1)??'--'} ms · jitter ${r.jitterMs?.toFixed(1)??'--'} ms · loss ${r.lossPercent.toFixed(0)}%`;if($('aiResult').dataset.auto==='1')analyze()};
+function scan(){if(!bridge){$('scanNote').textContent='Buka dari aplikasi Android.';return}$('scanBtn').disabled=true;$('scanBtn').textContent='Memindai…';$('networkList').innerHTML='<div class="empty">Meminta hasil pemindaian Android…</div>';Android.scanWifi()}
+window.onScan=r=>{$('scanBtn').disabled=false;$('scanBtn').textContent='Pindai ulang';if(r.error){$('networkList').innerHTML='<div class="empty"></div>';$('networkList').firstChild.textContent=r.error;$('scanNote').textContent='Periksa izin dan layanan lokasi Android.';return}networks=r.networks||[];$('scanNote').textContent=`${r.count} jaringan ditemukan. ${r.note||''}`;renderNetworks();channelAnalyze()};
+function renderNetworks(){let box=$('networkList');box.innerHTML='';if(!networks.length){box.innerHTML='<div class="empty">Tidak ada jaringan terbaca. Coba pindai lagi.</div>';return}networks.forEach((n,i)=>{let el=document.createElement('div');el.className='network';let top=document.createElement('div');top.className='network-top';let name=document.createElement('b');name.textContent=n.ssid;let pill=document.createElement('span');pill.className='pill';pill.textContent=n.rssi+' dBm';top.append(name,pill);let meta=document.createElement('small');meta.textContent=`${n.band} · CH ${n.channel} · ${n.security} · ${signalText(n.rssi)}`;let btn=document.createElement('button');btn.className='btn';btn.textContent='Sambungkan';btn.onclick=()=>connect(n);el.append(top,meta,btn);box.append(el)})}
+function signalText(r){return r>=-55?'Sangat kuat':r>=-67?'Baik':r>=-75?'Sedang':'Lemah'}
+function connect(n){let open=n.security==='Terbuka';let pass='';if(!open){pass=prompt('Masukkan password WiFi '+n.ssid);if(pass===null)return}if(!bridge)return;Android.connectWifi(n.ssid,pass,open);$('scanNote').textContent='Menunggu konfirmasi koneksi Android…'}
+window.onConnect=r=>{$('scanNote').textContent=r.error||r.message||'Permintaan dikirim';if(r.error)alert(r.error)};
+function channelAnalyze(){let a=networks.filter(n=>n.band==='2.4 GHz');if(!a.length){$('channelAdvice').textContent='Tidak ada data 2.4 GHz.';return}let counts={};a.forEach(n=>counts[n.channel]=(counts[n.channel]||0)+1);let best=[1,6,11].sort((x,y)=>(counts[x]||0)-(counts[y]||0))[0];$('channelAdvice').textContent=`Terlihat ${a.length} jaringan 2.4 GHz. Channel yang paling sedikit terlihat dari 1/6/11 adalah CH ${best} (${counts[best]||0} jaringan terdeteksi). Ini hanya saran; ubah channel melalui pengaturan router, bukan dari aplikasi.`}
+function analyze(){let a=[];const add=(type,title,body)=>a.push(`<div class="advice ${type}"><b>${title}</b><br>${body}</div>`);if(!info.connected){add('bad','Belum tersambung','Pilih jaringan dari Scanner dan ikuti dialog koneksi Android.');}else{if(info.rssi==null)add('warn','Sinyal tidak terbaca','Berikan izin lokasi dan pastikan layanan lokasi aktif.');else if(info.rssi < -75)add('bad','Sinyal lemah',`RSSI ${info.rssi} dBm. Dekatkan HP ke router, kurangi penghalang, atau pertimbangkan access point tambahan.`);else if(info.rssi < -65)add('warn','Sinyal sedang',`RSSI ${info.rssi} dBm. Posisi router mungkin bisa diperbaiki.`);else add('','Sinyal cukup baik',`RSSI ${info.rssi} dBm terukur.`);if(!info.internetValidated)add('warn','Internet belum tervalidasi','Cek modem/ISP atau selesaikan halaman login captive portal.');if(info.band==='2.4 GHz')add('','Band 2.4 GHz','Jangkauan biasanya lebih luas; bila router menyediakan 5 GHz dan kamu dekat, band 5 GHz bisa memberi throughput lebih tinggi.');else if(info.band==='5 GHz')add('','Band 5 GHz','Cocok untuk throughput lebih tinggi pada jarak relatif dekat.');if(lastLatency&&!lastLatency.error){if(lastLatency.avgMs>120)add('warn','Latensi tinggi',`Rata-rata koneksi TCP ${lastLatency.avgMs.toFixed(1)} ms. Uji ulang dan periksa beban jaringan.`);else add('','Latensi terukur',`Rata-rata TCP ${lastLatency.avgMs.toFixed(1)} ms; ini bukan ping ICMP murni.`);if(lastLatency.lossPercent>0)add('warn','Kegagalan koneksi uji',`${lastLatency.lossPercent.toFixed(0)}% percobaan TCP gagal.`)}}if(networks.length)channelAnalyze();$('aiResult').innerHTML=a.join('')||'<div class="empty">Belum cukup data.</div>';}
+document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{document.querySelectorAll('.tab,.page').forEach(x=>x.classList.remove('active'));b.classList.add('active');$(b.dataset.tab).classList.add('active')});$('btnPerm').onclick=()=>Android.requestLocationPermission();$('scanBtn').onclick=scan;$('btnOpt').onclick=()=>latency(12);$('testBtn').onclick=()=>latency(20);$('refreshBtn').onclick=()=>{render(read());$('toolResult').textContent='Info jaringan diperbarui.'};$('copyBtn').onclick=()=>{let s=`WiFi: ${info.ssid||'-'}
+RSSI: ${info.rssi??'-'} dBm
+Band: ${info.band||'-'}
+IP: ${info.ip||'-'}
+Gateway: ${info.gateway||'-'}`;if(navigator.clipboard)navigator.clipboard.writeText(s).then(()=>$('toolResult').textContent='Ringkasan disalin.').catch(()=>$('toolResult').textContent=s);else $('toolResult').textContent=s};$('analyzeBtn').onclick=()=>analyze();render(read());setInterval(()=>render(read()),4000);
