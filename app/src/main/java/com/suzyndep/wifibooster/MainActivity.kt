@@ -18,11 +18,11 @@ class MainActivity : Activity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = Color.parseColor("#000814")
-        window.navigationBarColor = Color.parseColor("#000814")
+        window.statusBarColor = Color.parseColor("#080916")
+        window.navigationBarColor = Color.parseColor("#080916")
 
         web = WebView(this)
-        web.setBackgroundColor(Color.parseColor("#000814"))
+        web.setBackgroundColor(Color.parseColor("#080916"))
         setContentView(web)
 
         with(web.settings) {
